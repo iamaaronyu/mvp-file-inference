@@ -1,0 +1,40 @@
+# Local stack: file-service + inference-api sharing one EFS volume and one DB.
+# In prod, EFS is the real NFS mount and the DB is managed Postgres.
+
+services:
+  file-service:
+    build: .
+    command: uvicorn infer_files.file_service.app:app --host 0.0.0.0 --port 8080
+    ports:
+      - "8080:8080"
+    environment:
+      INFER_EFS_ROOT: /mnt/infer-files
+      INFER_DB_URL: sqlite:////mnt/infer-files/infer_files.db
+    volumes:
+      - infer-files:/mnt/infer-files
+
+  inference-api:
+    build: .
+    command: uvicorn infer_files.inference_api.app:app --host 0.0.0.0 --port 8081
+    ports:
+      - "8081:8081"
+    environment:
+      INFER_EFS_ROOT: /mnt/infer-files
+      INFER_DB_URL: sqlite:////mnt/infer-files/infer_files.db
+      INFER_VLLM_BASE_URL: http://vllm-ascend:8000/v1
+      INFER_VLLM_MODEL: Qwen3.5VL-235B
+    volumes:
+      - infer-files:/mnt/infer-files
+
+  cleanup:
+    build: .
+    # Run periodically; here it loops every hour. In k8s use a CronJob instead.
+    command: sh -c "while true; do python scripts/run_cleanup.py; sleep 3600; done"
+    environment:
+      INFER_EFS_ROOT: /mnt/infer-files
+      INFER_DB_URL: sqlite:////mnt/infer-files/infer_files.db
+    volumes:
+      - infer-files:/mnt/infer-files
+
+volumes:
+  infer-files:
